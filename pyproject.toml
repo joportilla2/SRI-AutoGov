@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sri-autogov"
+version = "0.24.0"
+description = "SRI-AutoGov: MAPE-K autonomous governance over an SRI digital twin with an external (orthogonal) BPIC-AF sensor, supporting batch and streaming control loops. (Q1v24)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [
+  {name = "Omar Portilla Jaimes"},
+]
+dependencies = [
+  "pandas>=2.0",
+  "numpy>=1.24",
+  "scipy>=1.10",
+  "scikit-learn>=1.3",
+  "pydantic>=2.4",
+  "PyYAML>=6.0",
+  "typer>=0.12",
+  "rich>=13.7",
+  "networkx>=3.1",
+  # v23 controller remains compatible with the v21 digital-twin API.
+  "sri-twinsynth>=0.21.0,<0.22.0",
+]
+
+[project.scripts]
+sri-autogov = "sri_autogov.cli:app"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]

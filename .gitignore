@@ -1,0 +1,6 @@
+# Exclude generated experiment outputs
+out_sri_autogov_q1v24_ftre_q1best/
+
+# Optional: ignore any similar output folders
+out_sri_autogov_*/
+out_*/

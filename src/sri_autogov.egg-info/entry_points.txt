@@ -1,0 +1,2 @@
+[console_scripts]
+sri-autogov = sri_autogov.cli:app

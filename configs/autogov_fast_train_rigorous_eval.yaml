@@ -1,0 +1,177 @@
+# v24 — Fast-train / Rigorous-eval (Q1-BEST)
+#
+# Objetivo: maximizar evidencia Q1 de un **controlador autonómico estocástico**
+# sin hardcodear, usando:
+#   (A) entrenamiento streaming (MAPE-K + Thompson) con MC secuencial y margen práctico
+#   (B) evaluación rigurosa out-of-sample (paired CRN) con múltiples seeds y múltiples holdout_start
+#   (C) auditoría/ledger reproducible (config resuelta + entorno + trazas)
+#
+# REQUISITO (Windows/PowerShell): define la variable de entorno ANTES de ejecutar
+#   $env:TWINSYNTH_OUT = "C:/a_trabajos_omar/workspace/sri-twinsynth-q1v21/out_sri_twinsynth_q1v20"
+#
+# Luego:
+#   sri-autogov doctor --config configs/autogov_fast_train_rigorous_eval.yaml
+#   sri-autogov run    --config configs/autogov_fast_train_rigorous_eval.yaml
+#
+# Estructura esperada dentro de %TWINSYNTH_OUT%:
+#   manifests/  priors/  real/  reports/  synthetic/
+#
+run:
+  mode: train_eval
+
+project:
+  # Seed maestro (reproducibilidad del controlador)
+  seed: 7
+  # Directorio de salida del controlador (no sobreescribe tu v22/v23)
+  out_dir: out_sri_autogov_q1v24_ftre_q1best
+
+twin:
+  mode: import
+
+  # Priors/calibración del gemelo (TwinSynth)
+  priors_target_json: "${TWINSYNTH_OUT}/priors/priors_target_54.json"
+
+  # Fecha de arranque del estado (referencia temporal)
+  holdout_start: "2023-01-01"
+
+  # Solo aplica a batch/rigorous-eval (streaming usa pasos)
+  horizon_days: 365
+  case_rate_scale: 1.0
+
+  # Condición de frontera (llegadas observadas) — robustez y no circularidad
+  arrivals_mode: observed
+  arrivals_series_csv: "${TWINSYNTH_OUT}/synthetic/arrivals_observed.csv"
+
+  # Streaming compatible
+  eval_mode: cohort
+  warm_state_json: null
+
+sensor:
+  dim: 32
+  weights:
+    w_freq: 0.25
+    w_sem: 0.25
+    w_struct: 0.25
+    w_coupling: 0.25
+    alpha_svar: 0.5
+    beta_smi: 0.5
+  enable_novelty: true
+  enable_structural: true
+  enable_smi: true
+  smi_mode: resources
+
+controller:
+  # NOTA: en run.mode=train_eval el entrenamiento real se rige por streaming.max_steps.
+  # Estas llaves quedan para coherencia (batch/identifiability) y para trazabilidad.
+  iterations: 50
+
+  # Paso local Δθ (mantenerlo local evita romper supuestos de búsqueda local)
+  step_size: 0.05
+
+  # Para comando opcional: sri-autogov identifiability
+  identifiability_delta: 0.05
+
+  # Batch-mode MC (solo relevante si ejecutas run.mode=batch o identifiability)
+  mc_replicates: 12
+  accept_if_positive: true
+  accept_if_ci_positive: true
+  ci_alpha: 0.05
+
+  # Política inicial (baseline θ0)
+  theta_init:
+    theta_invest_cti: 0.55
+    theta_procurement: 0.45
+    theta_training: 0.50
+    theta_articulation: 0.50
+    theta_pi: 0.40
+    theta_balance_uig: 0.50
+
+  bandit:
+    # Thompson Sampling Gaussiano
+    prior_mean: 0.0
+    prior_var: 1.0
+
+    # Ajuste crítico: escala de ruido del reward.
+    # 0.25 era excesivo para rewards ~1e-3..1e-2, manteniendo exploración casi aleatoria.
+    # 0.01 acelera aprendizaje sin fijar acciones manualmente.
+    reward_noise_var: 0.01
+
+objectives:
+  primary: phi
+  secondary: [Sglobal_2, C_2, delta_xi]
+
+  # Blindaje metodológico: prioridad fuerte del primario (lexicográfico)
+  # (eps pequeño evita que el controlador "optimice" mayormente secundarios).
+  eps: 0.001
+
+# --------------------
+# Fast-train (streaming)
+# --------------------
+streaming:
+  step_days: 30
+  window_days: 90
+
+  # Q1 requirement in v24: warmup_steps*step_days >= window_days
+  warmup_steps: 3
+
+  # Entrenamiento más largo que el template (mejor convergencia del bandit)
+  max_steps: 7
+
+  # Monte Carlo por decisión (paired CRN dentro de cada replicate)
+  # 4 replicates permite CI más informativo y reduce aceptación por ruido.
+  mc_replicates: 4
+
+  # Detención secuencial por CI de diferencias pareadas (más eficiente que fijar MC alto)
+  use_sequential_mc: true
+  mc_min_replicates: 2
+  mc_alpha: 0.05
+
+  # Umbral práctico (δ): evita aceptar micro-mejoras numéricas.
+  # Está alineado con rigorous_eval.margin.
+  mc_margin: 0.0003
+
+  # Cache de baseline (t1) para acelerar Phase-2
+  cache_t1: true
+
+# --------------------
+# Rigorous-eval (batch paired CRN)
+# --------------------
+rigorous_eval:
+  enable: true
+
+  # Seeds out-of-sample pareados: baseline vs policy con el mismo seed
+  n_seeds: 30
+  seed_start: 10000
+  seed_stride: 1
+
+  # Estadística
+  alpha: 0.05
+
+  # Umbral práctico (mismo δ que streaming)
+  margin: 0.0003
+
+  # Robustez temporal: múltiples ventanas de inicio.
+  # IMPORTANTE: si tu arrivals_observed.csv sólo cubre 2023, no uses horizon_days=365 con starts tardíos.
+  # Por eso aquí fijamos horizon_days=180: cabe dentro de 2023 para starts Q1/Q2/Q3.
+  holdout_starts: ["2023-01-01", "2023-04-01", "2023-07-01"]
+
+  # Override específico para evaluación (si null hereda de twin.*)
+  horizon_days: 180
+  case_rate_scale: null
+
+  # Para tesis/paper suele bastar false (si lo pones true, el disco crece mucho)
+  save_event_logs: false
+
+audit:
+  enable: true
+  dir_name: audit
+
+  save_resolved_config: true
+  save_environment: true
+  save_trace_csv: true
+
+  # Certificado del gemelo (si existe). Si no existe, con warn no aborta.
+  twin_validation_report_json: "${TWINSYNTH_OUT}/reports/validation_report.json"
+
+  # Para blindaje final (cuando ya tengas PASS): cambia a fail.
+  twin_gate: warn

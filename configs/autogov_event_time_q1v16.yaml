@@ -1,0 +1,85 @@
+# AutoGov v16 — Event-time operational control (firewall-safe).
+#
+# Preconditions
+# ------------
+# 1) Run TwinSynth v16 in event_time mode with warm-start enabled:
+#      - generation.warm_start: true
+#      - validation.eval_mode: event_time
+#    so that the twin produces:
+#      - priors/priors_target_54.json
+#      - synthetic/arrivals_observed.csv
+#      - synthetic/warm_start_traces.json
+#
+# 2) Install TwinSynth in the same virtualenv so AutoGov can import the generator:
+#      pip install -e ../sri-twinsynth-q1v16
+#
+# This configuration uses the **MAPE-K + Thompson Sampling** controller implemented in
+# src/sri_autogov/control/controller.py. All fields below match sri_autogov.config.RootCfg.
+
+run:
+  # batch: counterfactual (two-sim) loop per iteration (CRN seed shared for t1/t2)
+  # stream_eval / stream_train: stateful streaming control (optional)
+  mode: "batch"
+
+project:
+  seed: 7
+  out_dir: "out_sri_autogov_q1v16_event_time"
+
+twin:
+  mode: "import"  # import|files
+  # Update these paths to your TwinSynth v16 output folder.
+  priors_target_json: "../sri-twinsynth-q1v16/out_sri_twinsynth_q1v16_operational_prebuilt/priors/priors_target_54.json"
+  holdout_start: "2023-01-01"
+  horizon_days: 365
+  case_rate_scale: 1.0
+
+  # Boundary condition (data assimilation)
+  arrivals_mode: "observed"  # model|observed
+  arrivals_series_csv: "../sri-twinsynth-q1v16/out_sri_twinsynth_q1v16_operational_prebuilt/synthetic/arrivals_observed.csv"
+
+  # Event-time twin requires warm-start traces (pre-holdout only; firewall preserved)
+  eval_mode: "event_time"  # cohort|event_time
+  warm_state_json: "../sri-twinsynth-q1v16/out_sri_twinsynth_q1v16_operational_prebuilt/synthetic/warm_start_traces.json"
+
+streaming:
+  # Only used if run.mode is stream_eval/stream_train.
+  step_days: 30
+  window_days: 90
+  warmup_steps: 3
+  max_steps: 40
+  mc_replicates: 1
+
+sensor:
+  dim: 32
+  weights:
+    w_freq: 0.25
+    w_sem: 0.25
+    w_struct: 0.25
+    w_coupling: 0.25
+    alpha_svar: 0.5
+    beta_smi: 0.5
+  enable_novelty: true
+  enable_structural: true
+  enable_smi: true
+  smi_mode: "resources"
+
+controller:
+  # Thompson Sampling over discrete Δθ actions
+  iterations: 40
+  step_size: 0.05
+  accept_if_positive: true
+  theta_init:
+    theta_invest_cti: 0.55
+    theta_procurement: 0.45
+    theta_training: 0.50
+    theta_articulation: 0.50
+    theta_pi: 0.40
+    theta_balance_uig: 0.50
+  bandit:
+    prior_mean: 0.0
+    prior_var: 1.0
+    reward_noise_var: 0.25
+
+objectives:
+  primary: "phi"
+  secondary: ["Sglobal_2", "C_2", "delta_xi"]

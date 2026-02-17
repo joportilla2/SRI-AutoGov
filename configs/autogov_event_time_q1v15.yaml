@@ -1,0 +1,51 @@
+# AutoGov v15 - operational event-time twin controller (batch mode).
+# Requires twin generated with:
+#   validation.eval_mode: event_time
+#   generation.warm_start: true
+#
+# This config assumes sri-twinsynth-q1v15 has already produced priors_target + warm-start state.
+
+project:
+  seed: 7
+  out_dir: "out_sri_autogov_q1v15_event_time"
+
+run:
+  mode: "batch"           # batch|stream_eval|stream_train
+
+controller:
+  n_iter: 30
+  proposal_std: 0.06
+  accept_temperature: 0.25
+  k_holdout_windows: 6
+
+sensor:
+  window_days: 60
+  step_days: 30
+
+objective:
+  w_k: 1.0
+  w_network: 0.25
+
+penalties:
+  w_theta_l2: 0.01
+  w_total_variation: 0.00
+
+bounds:
+  theta_min: 0.0
+  theta_max: 1.0
+
+# Digital twin inputs
+# (requires sri-twinsynth installed in the same venv: pip install -e ../sri-twinsynth-q1v15)
+
+twin:
+  target_department_code_divipola: "54"
+  priors_target_json: "../sri-twinsynth-q1v15/out_sri_twinsynth_q1v15_operational_prebuilt/priors/priors_target_54.json"
+  horizon_days: 365
+  count_model: "nb"          # pois|nb
+  case_rate_scale: 1.0
+
+  arrivals_mode: "observed"  # model|observed
+  arrivals_series_csv: "../sri-twinsynth-q1v15/out_sri_twinsynth_q1v15_operational_prebuilt/synthetic/arrivals_observed.csv"
+
+  eval_mode: "event_time"    # cohort|event_time
+  warm_state_json: "../sri-twinsynth-q1v15/out_sri_twinsynth_q1v15_operational_prebuilt/synthetic/warm_start_traces.json"

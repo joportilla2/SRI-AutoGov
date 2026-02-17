@@ -1,0 +1,80 @@
+run:
+  mode: "stream_train"  # batch|stream_eval|stream_train
+
+project:
+  seed: 7
+  out_dir: "out_sri_autogov_q1v24_fast"
+
+twin:
+  mode: "import"   # import|files
+  # Ajusta esta ruta al archivo generado por TwinSynth (priors/priors_target_XX.json)
+  priors_target_json: "../sri-twinsynth-q1v21/out_sri_twinsynth_q1v21/priors/priors_target_54.json"
+  holdout_start: "2023-01-01"
+  horizon_days: 365
+  case_rate_scale: 1.0
+  arrivals_mode: "observed"  # model|observed
+  arrivals_series_csv: "../sri-twinsynth-q1v21/out_sri_twinsynth_q1v21/synthetic/arrivals_observed.csv"
+  eval_mode: "cohort"  # cohort|event_time
+  warm_state_json: null
+
+streaming:
+  step_days: 30
+  window_days: 90
+  warmup_steps: 2
+  # Reduce pasos para acelerar (sin perder trazabilidad del lazo MAPE-K)
+  max_steps: 20
+
+  # Máximo de replicates por paso (secuencial): normalmente se detiene en mc_min_replicates
+  mc_replicates: 3
+
+  cache_t1: true
+  use_sequential_mc: true
+  mc_min_replicates: 2
+  mc_alpha: 0.05
+  mc_margin: 0.0
+
+sensor:
+  dim: 32
+  weights:
+    w_freq: 0.25
+    w_sem: 0.25
+    w_struct: 0.25
+    w_coupling: 0.25
+    alpha_svar: 0.5
+    beta_smi: 0.5
+  enable_novelty: true
+  enable_structural: true
+  enable_smi: true
+  smi_mode: "resources"
+
+controller:
+  iterations: 20
+  step_size: 0.05
+  accept_if_positive: true
+  theta_init:
+    theta_invest_cti: 0.55
+    theta_procurement: 0.45
+    theta_training: 0.50
+    theta_articulation: 0.50
+    theta_pi: 0.40
+    theta_balance_uig: 0.50
+  bandit:
+    prior_mean: 0.0
+    prior_var: 1.0
+    reward_noise_var: 0.25
+
+objectives:
+  primary: "phi"
+  secondary: ["Sglobal_2", "C_2", "delta_xi"]
+
+audit:
+  enable: true
+  dir_name: "audit"
+  save_resolved_config: true
+  save_environment: true
+  save_trace_csv: true
+  # Recomendado: fija explicitamente el validation_report.json del gemelo
+  # twin_validation_report_json: "../sri-twinsynth-q1v21/out_sri_twinsynth_q1v21/validation_report.json"
+  twin_validation_report_json: null
+  # En Q1, lo correcto es FAIL si el gemelo no es PASS.
+  twin_gate: "fail"
